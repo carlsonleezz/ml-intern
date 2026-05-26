@@ -1188,9 +1188,10 @@ async def main(model: str | None = None, sandbox_tools: bool = False):
     notification_gateway = NotificationGateway(config.messaging)
     await notification_gateway.start()
     # Create tool router with the selected CLI tool runtime.
-    tool_router = ToolRouter(
-        config.mcpServers, hf_token=hf_token, local_mode=local_mode
-    )
+    tool_router_kwargs = {"hf_token": hf_token, "local_mode": local_mode}
+    if getattr(config, "tool_policy", None) is not None:
+        tool_router_kwargs["tool_policy"] = config.tool_policy
+    tool_router = ToolRouter(config.mcpServers, **tool_router_kwargs)
 
     # Session holder for interrupt/model/status access
     session_holder = [None]
@@ -1428,9 +1429,10 @@ async def headless_main(
     submission_queue: asyncio.Queue = asyncio.Queue()
     event_queue: asyncio.Queue = asyncio.Queue()
 
-    tool_router = ToolRouter(
-        config.mcpServers, hf_token=hf_token, local_mode=local_mode
-    )
+    tool_router_kwargs = {"hf_token": hf_token, "local_mode": local_mode}
+    if getattr(config, "tool_policy", None) is not None:
+        tool_router_kwargs["tool_policy"] = config.tool_policy
+    tool_router = ToolRouter(config.mcpServers, **tool_router_kwargs)
     session_holder: list = [None]
 
     agent_task = asyncio.create_task(

@@ -19,6 +19,11 @@ from agent.core.doom_loop import check_for_doom_loop
 from agent.core.llm_params import _resolve_llm_params
 from agent.core.prompt_caching import with_prompt_caching
 from agent.core.session import Event
+from agent.core.tool_policy import (
+    READ_ONLY_RESEARCH_TOOL_NAMES,
+    READ_ONLY_RESEARCH_TOOL_POLICY,
+    filter_tool_specs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,21 +33,8 @@ logger = logging.getLogger(__name__)
 _RESEARCH_CONTEXT_WARN = 170_000  # 85% of 200k
 _RESEARCH_CONTEXT_MAX = 190_000
 
-# Tools the research agent can use (read-only subset)
-RESEARCH_TOOL_NAMES = {
-    "read",
-    "bash",
-    "explore_hf_docs",
-    "fetch_hf_docs",
-    "find_hf_api",
-    "hf_papers",
-    "github_find_examples",
-    "github_list_repos",
-    "github_read_file",
-    "web_search",
-    "hf_inspect_dataset",
-    "hf_repo_files",
-}
+# Tools the research agent can use (read-only subset).
+RESEARCH_TOOL_NAMES = READ_ONLY_RESEARCH_TOOL_NAMES
 
 RESEARCH_SYSTEM_PROMPT = """\
 You are a research sub-agent for an ML engineering assistant.
@@ -77,6 +69,11 @@ tell you what actually works.
 
 # How to use your tools
 
+You are running under a hard read-only tool policy. You cannot run shell
+commands, install packages, clone repositories, create sandboxes/jobs, edit
+files, upload files, or delete files. Use only search, docs, papers, GitHub
+read APIs, dataset inspection, and read-only Hub file listing/reading.
+
 ## Papers & citations (USE FIRST)
 - `hf_papers(operation="search", query=...)`: Search papers (HF-tuned for ML)
 - `hf_papers(operation="search", query=..., min_citations=50, sort_by="citationCount")`: Find highly-cited papers via Semantic Scholar
@@ -109,7 +106,8 @@ tell you what actually works.
   Search the current web when papers/docs/GitHub are not enough.
 
 ## Hub repo inspection
-- `hf_repo_files`: List/read files in any HF repo (model, dataset, space)
+- `hf_repo_files`: List/read files in any HF repo (model, dataset, space);
+  only `operation="list"` and `operation="read"` are available.
 
 # Correct research pattern
 
@@ -229,6 +227,12 @@ def _get_research_model(main_model: str) -> str:
     return main_model
 
 
+def _get_research_tool_specs(session: Any) -> list[dict[str, Any]]:
+    """Return parent-session tools filtered through the read-only research policy."""
+    tool_specs = session.tool_router.get_tool_specs_for_llm()
+    return filter_tool_specs(tool_specs, READ_ONLY_RESEARCH_TOOL_POLICY)
+
+
 async def research_handler(
     arguments: dict[str, Any], session=None, tool_call_id: str | None = None, **_kw
 ) -> tuple[str, bool]:
@@ -266,12 +270,8 @@ async def research_handler(
         reasoning_effort=_capped,
     )
 
-    # Get read-only tool specs from the session's tool router
-    tool_specs = [
-        spec
-        for spec in session.tool_router.get_tool_specs_for_llm()
-        if spec["function"]["name"] in RESEARCH_TOOL_NAMES
-    ]
+    # Get read-only tool specs from the session's tool router.
+    tool_specs = _get_research_tool_specs(session)
 
     # Unique ID + short label so parallel agents show separate status lines.
     # Use the tool_call_id when available — it's unique per invocation and lets
@@ -459,11 +459,17 @@ async def research_handler(
                 continue
 
             tool_name = tc.function.name
-            if tool_name not in RESEARCH_TOOL_NAMES:
+            denial_reason = READ_ONLY_RESEARCH_TOOL_POLICY.denial_reason(
+                tool_name, tool_args
+            )
+            if denial_reason is not None:
                 messages.append(
                     Message(
                         role="tool",
-                        content=f"Tool '{tool_name}' not available for research.",
+                        content=(
+                            f"Tool '{tool_name}' not available for research: "
+                            f"{denial_reason}."
+                        ),
                         tool_call_id=tc.id,
                         name=tool_name,
                     )

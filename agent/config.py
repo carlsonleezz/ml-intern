@@ -9,7 +9,7 @@ from fastmcp.mcp_config import (
     RemoteMCPServer,
     StdioMCPServer,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agent.messaging.models import MessagingConfig
 
@@ -18,6 +18,15 @@ MCPServerConfig = Union[StdioMCPServer, RemoteMCPServer]
 
 # Project root: two levels up from this file (agent/config.py -> project root)
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class ToolPolicyConfig(BaseModel):
+    """Serializable tool policy loaded from config files."""
+
+    allowed_tools: list[str] | None = None
+    denied_tools: list[str] = Field(default_factory=list)
+    allowed_operations: dict[str, list[str]] = Field(default_factory=dict)
+    denied_operations: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class Config(BaseModel):
@@ -47,6 +56,7 @@ class Config(BaseModel):
     confirm_cpu_jobs: bool = True
     auto_file_upload: bool = False
     tool_runtime: Literal["local", "sandbox"] = "local"
+    tool_policy: ToolPolicyConfig | None = None
 
     # Reasoning effort *preference* — the ceiling the user wants. The probe
     # on `/model` walks a cascade down from here (``max`` → ``xhigh`` → ``high``

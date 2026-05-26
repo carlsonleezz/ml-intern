@@ -13,6 +13,7 @@ from fastmcp.exceptions import ToolError
 from mcp.types import EmbeddedResource, ImageContent, TextContent
 
 from agent.config import MCPServerConfig
+from agent.core.tool_policy import ToolPolicy, filter_tool_specs, tool_policy_from_config
 from agent.tools.dataset_tools import (
     HF_INSPECT_DATASET_TOOL_SPEC,
     hf_inspect_dataset_handler,
@@ -136,9 +137,11 @@ class ToolRouter:
         mcp_servers: dict[str, MCPServerConfig],
         hf_token: str | None = None,
         local_mode: bool = False,
+        tool_policy: ToolPolicy | None = None,
     ):
         self.tools: dict[str, ToolSpec] = {}
         self.mcp_servers: dict[str, dict[str, Any]] = {}
+        self.tool_policy = tool_policy_from_config(tool_policy)
 
         for tool in create_builtin_tools(local_mode=local_mode):
             self.register_tool(tool)
@@ -215,7 +218,7 @@ class ToolRouter:
                     },
                 }
             )
-        return specs
+        return filter_tool_specs(specs, self.tool_policy)
 
     async def __aenter__(self) -> "ToolRouter":
         if self.mcp_client is not None:
@@ -255,6 +258,11 @@ class ToolRouter:
         For MCP tools, converts the CallToolResult content blocks to a string.
         For built-in tools, calls their handler directly.
         """
+        if self.tool_policy is not None:
+            denial_reason = self.tool_policy.denial_reason(tool_name, arguments)
+            if denial_reason is not None:
+                return f"Tool '{tool_name}' blocked by tool policy: {denial_reason}.", False
+
         # Check if this is a built-in tool with a handler
         tool = self.tools.get(tool_name)
         if tool and tool.handler:
