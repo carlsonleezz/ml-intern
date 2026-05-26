@@ -7,9 +7,7 @@ from agent.tools.research_tool import RESEARCH_TOOL_NAMES, _get_research_tool_sp
 
 def _research_spec_names(router: ToolRouter) -> set[str]:
     session = SimpleNamespace(tool_router=router)
-    return {
-        spec["function"]["name"] for spec in _get_research_tool_specs(session)
-    }
+    return {spec["function"]["name"] for spec in _get_research_tool_specs(session)}
 
 
 def _research_spec(router: ToolRouter, name: str) -> dict:

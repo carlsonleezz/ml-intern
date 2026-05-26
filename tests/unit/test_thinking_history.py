@@ -85,6 +85,25 @@ def test_assistant_message_from_result_strips_non_anthropic_reasoning_content():
     assert getattr(message, "reasoning_content", None) is None
 
 
+def test_assistant_message_from_result_replays_deepseek_reasoning_content():
+    result = LLMResult(
+        content=None,
+        tool_calls_acc={},
+        token_count=12,
+        finish_reason="tool_calls",
+        thinking_blocks=[{"type": "thinking", "thinking": "reasoned"}],
+        reasoning_content="reasoned",
+    )
+
+    message = _assistant_message_from_result(
+        result,
+        model_name="openai/deepseek-v4-pro",
+    )
+
+    assert getattr(message, "thinking_blocks", None) is None
+    assert message.reasoning_content == "reasoned"
+
+
 def test_assistant_message_from_result_omits_absent_thinking_fields():
     result = LLMResult(
         content="done",
@@ -300,3 +319,56 @@ async def test_streaming_call_skips_chunk_rebuild_for_non_anthropic(monkeypatch)
     assert result.content == "done"
     assert result.thinking_blocks is None
     assert result.reasoning_content is None
+
+
+@pytest.mark.asyncio
+async def test_streaming_call_rebuilds_deepseek_reasoning_content(monkeypatch):
+    async def fake_stream():
+        yield SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    delta=SimpleNamespace(content="done", tool_calls=None),
+                    finish_reason="stop",
+                )
+            ],
+        )
+
+    async def fake_acompletion(**_kwargs):
+        return fake_stream()
+
+    def fake_chunk_builder(chunks, **_kwargs):
+        assert len(chunks) == 1
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=Message(
+                        role="assistant",
+                        content="done",
+                        thinking_blocks=[{"type": "thinking", "thinking": "reasoned"}],
+                        reasoning_content="reasoned",
+                    )
+                )
+            ]
+        )
+
+    async def send_event(_event):
+        pass
+
+    session = SimpleNamespace(
+        config=SimpleNamespace(model_name="vllm/deepseek-v4-pro"),
+        is_cancelled=False,
+        send_event=send_event,
+    )
+    monkeypatch.setattr(agent_loop, "acompletion", fake_acompletion)
+    monkeypatch.setattr(agent_loop, "stream_chunk_builder", fake_chunk_builder)
+
+    result = await _call_llm_streaming(
+        session,
+        messages=[Message(role="user", content="hi")],
+        tools=[],
+        llm_params={"model": "openai/deepseek-v4-pro"},
+    )
+
+    assert result.content == "done"
+    assert result.thinking_blocks == [{"type": "thinking", "thinking": "reasoned"}]
+    assert result.reasoning_content == "reasoned"

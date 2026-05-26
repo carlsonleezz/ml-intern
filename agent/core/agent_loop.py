@@ -724,8 +724,16 @@ def _extract_thinking_state(
 
 
 def _should_replay_thinking_state(model_name: str | None) -> bool:
-    """Only Anthropic's native adapter accepts replayed thinking metadata."""
+    """Only Anthropic's native adapter accepts replayed thinking blocks."""
     return bool(model_name and model_name.startswith("anthropic/"))
+
+
+def _should_replay_reasoning_content(model_name: str | None) -> bool:
+    """Return True when the provider requires reasoning text in tool history."""
+    if not model_name:
+        return False
+    normalized = model_name.lower()
+    return _should_replay_thinking_state(model_name) or "deepseek" in normalized
 
 
 def _is_invalid_thinking_signature_error(exc: Exception) -> bool:
@@ -843,6 +851,7 @@ def _assistant_message_from_result(
     if _should_replay_thinking_state(model_name):
         if llm_result.thinking_blocks:
             kwargs["thinking_blocks"] = llm_result.thinking_blocks
+    if _should_replay_reasoning_content(model_name):
         if llm_result.reasoning_content:
             kwargs["reasoning_content"] = llm_result.reasoning_content
     return Message(**kwargs)
@@ -925,7 +934,10 @@ async def _call_llm_streaming(
     finish_reason = None
     final_usage_chunk = None
     chunks = []
-    should_replay_thinking = _should_replay_thinking_state(llm_params.get("model"))
+    model_name = llm_params.get("model")
+    should_rebuild_reasoning_state = _should_replay_thinking_state(
+        model_name
+    ) or _should_replay_reasoning_content(model_name)
 
     async for chunk in response:
         chunks.append(chunk)
@@ -984,7 +996,7 @@ async def _call_llm_streaming(
     )
     thinking_blocks = None
     reasoning_content = None
-    if chunks and should_replay_thinking:
+    if chunks and should_rebuild_reasoning_state:
         try:
             rebuilt = stream_chunk_builder(chunks, messages=messages)
             if rebuilt and getattr(rebuilt, "choices", None):

@@ -34,9 +34,7 @@ async def test_tool_router_filters_and_denies_operations():
     router = ToolRouter(
         {},
         local_mode=True,
-        tool_policy=ToolPolicy(
-            allowed_operations={"hf_repo_files": {"list", "read"}}
-        ),
+        tool_policy=ToolPolicy(allowed_operations={"hf_repo_files": {"list", "read"}}),
     )
 
     repo_files_spec = _spec_by_name(router, "hf_repo_files")

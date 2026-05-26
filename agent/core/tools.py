@@ -13,7 +13,11 @@ from fastmcp.exceptions import ToolError
 from mcp.types import EmbeddedResource, ImageContent, TextContent
 
 from agent.config import MCPServerConfig
-from agent.core.tool_policy import ToolPolicy, filter_tool_specs, tool_policy_from_config
+from agent.core.tool_policy import (
+    ToolPolicy,
+    filter_tool_specs,
+    tool_policy_from_config,
+)
 from agent.tools.dataset_tools import (
     HF_INSPECT_DATASET_TOOL_SPEC,
     hf_inspect_dataset_handler,
@@ -261,7 +265,10 @@ class ToolRouter:
         if self.tool_policy is not None:
             denial_reason = self.tool_policy.denial_reason(tool_name, arguments)
             if denial_reason is not None:
-                return f"Tool '{tool_name}' blocked by tool policy: {denial_reason}.", False
+                return (
+                    f"Tool '{tool_name}' blocked by tool policy: {denial_reason}.",
+                    False,
+                )
 
         # Check if this is a built-in tool with a handler
         tool = self.tools.get(tool_name)
